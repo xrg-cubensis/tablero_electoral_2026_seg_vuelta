@@ -1,0 +1,346 @@
+const map = L.map('map').setView([4.67, -74.11], 12);
+
+L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+    maxZoom: 19,
+    attribution: 'Tiles &copy; Esri'
+}).addTo(map);
+
+// Pane propio para que los puestos siempre queden encima de los polígonos,
+// sin depender de cuál de los dos fetch (UPZ o puestos) termine primero.
+map.createPane('puestosPane');
+map.getPane('puestosPane').style.zIndex = 450; // overlayPane (donde van los polígonos) usa 400
+
+// En móvil (ver media query en style.css), sidebar y panel-derecho se comportan
+// como drawers que se deslizan sobre el mapa en vez de columnas fijas.
+const elSidebar = document.getElementById('sidebar');
+const elPanelDerecho = document.getElementById('panel-derecho');
+const elOverlayMobile = document.getElementById('overlay-mobile');
+
+function cerrarDrawersMobile() {
+    elSidebar.classList.remove('abierto');
+    elPanelDerecho.classList.remove('abierto');
+    elOverlayMobile.classList.remove('visible');
+}
+
+function toggleDrawer(panel) {
+    const yaAbierto = panel.classList.contains('abierto');
+    cerrarDrawersMobile();
+    if (!yaAbierto) {
+        panel.classList.add('abierto');
+        elOverlayMobile.classList.add('visible');
+    }
+}
+
+document.getElementById('btn-toggle-sidebar').addEventListener('click', () => toggleDrawer(elSidebar));
+document.getElementById('btn-toggle-panel-derecho').addEventListener('click', () => toggleDrawer(elPanelDerecho));
+elOverlayMobile.addEventListener('click', cerrarDrawersMobile);
+
+// Modal "Acerca de"
+const modalAcercaDe = document.getElementById('modal-acerca-de');
+document.getElementById('btn-acerca-de').addEventListener('click', () => {
+    modalAcercaDe.hidden = false;
+});
+document.getElementById('btn-cerrar-modal').addEventListener('click', () => {
+    modalAcercaDe.hidden = true;
+});
+modalAcercaDe.addEventListener('click', e => {
+    if (e.target === modalAcercaDe) modalAcercaDe.hidden = true;
+});
+
+let criterioActual = 'ganador';
+let capaUPZ;
+let capaPuestos;
+let minParticipacionUPZ = 0;
+let maxParticipacionUPZ = 1;
+let capaSeleccionada = null; // layer Leaflet de la UPZ actualmente seleccionada
+let datosGeneralesUPZ = null; // agregado de toda Bogotá, se muestra cuando no hay selección
+
+// Suma los campos relevantes de todas las UPZ para mostrar el panel de detalle
+// con el mismo "shape" de propiedades que una feature individual.
+function calcularDatosGenerales(data) {
+    const sumar = campo => data.features.reduce((acc, f) => acc + (f.properties[campo] || 0), 0);
+    return {
+        UPlNombre: 'BOGOTÁ',
+        votos_cepeda: sumar('votos_cepeda'),
+        SUM_ABELAR: sumar('SUM_ABELAR'),
+        SUM_VOTOS_: sumar('SUM_VOTOS_'),
+        SUM_redond: sumar('SUM_redond'),
+        SUM_Total_: sumar('SUM_Total_')
+    };
+}
+
+// Los GeoJSON exportados de ArcGIS traen 'IVÃ_N_CE' / 'SUM_IVÃ_N' con problema de
+// codificación (la tilde de "Iván"). Se renombran una sola vez al cargar los datos
+// (ver renombrarCamposCepeda) para no referenciar esas claves fuera de aquí.
+function shareGanadorUPZ(p) {
+    const ganador = (p.ab_cp || '').toLowerCase();
+    const votosGanador = ganador === 'cepeda' ? p.votos_cepeda : p.SUM_ABELAR;
+    return p.SUM_Total_ > 0 ? votosGanador / p.SUM_Total_ : 0;
+}
+
+function shareGanadorPuesto(p) {
+    const ganador = (p.depeda_es || '').toLowerCase();
+    const votosGanador = ganador === 'cepeda' ? p.votos_cepeda : p.ABELARDO_D;
+    return p.Total_gene > 0 ? votosGanador / p.Total_gene : 0;
+}
+
+// Renombra en el propio GeoJSON la clave con problema de codificación por un nombre limpio.
+function renombrarCamposCepeda(data, claveOriginal) {
+    data.features.forEach(f => {
+        f.properties.votos_cepeda = f.properties[claveOriginal];
+        delete f.properties[claveOriginal];
+    });
+    return data;
+}
+
+// Color fijo por candidato, sin graduación (usado en puestos, donde el tamaño ya codifica el %)
+function colorGanador(nombre) {
+    switch ((nombre || '').toUpperCase()) {
+        case 'CEPEDA': return '#e93e0a';
+        case 'ESPRIELLA': return '#000000';
+        default: return '#0a0a0a';
+    }
+}
+
+// Color categórico por candidato, graduado en intensidad según su % de votos (share 0.5-1.0)
+// Cepeda: rosa-rojizo (saturado). Espriella: escala de grises (sin tinte de color).
+function colorGanadorGraduado(nombre, share) {
+    const t = Math.max(0, Math.min(1, (share - 0.5) / 0.5));
+    const lightness = 85 - t * 55; // 85% (claro) a 30% (oscuro)
+    if ((nombre || '').toUpperCase() === 'CEPEDA') {
+        return `hsl(355, 75%, ${lightness}%)`;
+    }
+    return `hsl(0, 0%, ${lightness}%)`;
+}
+
+// Escala secuencial normalizada al rango real [min, max] observado en los datos
+function escalaSecuencial(valor, min, max, colorClaro, colorOscuro) {
+    const t = max > min ? Math.max(0, Math.min(1, (valor - min) / (max - min))) : 0;
+    const rgb = colorClaro.map((c, i) => Math.round(c + (colorOscuro[i] - c) * t));
+    return `rgb(${rgb.join(',')})`;
+}
+
+function radioPorShare(share) {
+    const t = Math.max(0, Math.min(1, (share - 0.5) / 0.5));
+    return 3 + t * 9; // 3px a 12px
+}
+
+function estiloUPZ(feature) {
+    const p = feature.properties;
+    let fillColor;
+    if (criterioActual === 'ganador') {
+        fillColor = colorGanadorGraduado(p.ab_cp, shareGanadorUPZ(p));
+    } else if (criterioActual === 'participacion') {
+        const participacion = p.SUM_Total_ / p.SUM_redond;
+        fillColor = escalaSecuencial(participacion, minParticipacionUPZ, maxParticipacionUPZ, [255, 255, 204], [0, 104, 55]);
+    }
+    return { color: '#bbb', weight: 0.5, fillColor, fillOpacity: 0.75 };
+}
+
+// Los puestos son independientes del selector de criterios: siempre color por ganador + radio por su % de votos
+function estiloPuesto(feature) {
+    const p = feature.properties;
+    const share = shareGanadorPuesto(p);
+    return {
+        radius: radioPorShare(share),
+        stroke: false,
+        fillColor: colorGanador(p.depeda_es),
+        fillOpacity: 0.85
+    };
+}
+
+// Construye la leyenda a partir de las mismas funciones/valores que colorean el mapa,
+// para que nunca pueda desincronizarse de lo que realmente se ve.
+function renderLeyenda() {
+    const cont = document.getElementById('leyenda-content');
+    if (!cont) return;
+
+    let html = '';
+
+    if (criterioActual === 'ganador') {
+        html += `
+            <div class="legend-row">
+                <span class="legend-label">Iván Cepeda</span>
+                <div class="legend-scale" style="background: linear-gradient(to right, hsl(355, 75%, 85%), hsl(355, 75%, 30%));"></div>
+            </div>
+            <div class="legend-row">
+                <span class="legend-label">Abelardo de la Espriella</span>
+                <div class="legend-scale" style="background: linear-gradient(to right, hsl(0, 0%, 85%), hsl(0, 0%, 30%));"></div>
+            </div>
+            <div class="legend-scale-labels">
+                <span>50% de los votos</span>
+                <span>100% de los votos</span>
+            </div>
+        `;
+    } else if (criterioActual === 'participacion') {
+        const minPct = Math.round(minParticipacionUPZ * 100);
+        const maxPct = Math.round(maxParticipacionUPZ * 100);
+        html += `
+            <div class="legend-row">
+                <span class="legend-label">Participación electoral</span>
+                <div class="legend-scale" style="background: linear-gradient(to right, rgb(255, 255, 204), rgb(0, 104, 55));"></div>
+            </div>
+            <div class="legend-scale-labels">
+                <span>${minPct}%</span>
+                <span>${maxPct}%</span>
+            </div>
+        `;
+    }
+
+    const puestosVisibles = document.getElementById('toggle-puestos').checked;
+    if (puestosVisibles) {
+        html += `
+            <div class="legend-divider"></div>
+            <div class="legend-row legend-row--dots">
+                <span class="legend-dot" style="background:${colorGanador('CEPEDA')}"></span>
+                <span class="legend-label" style="margin:0;">Puesto ganado por Cepeda</span>
+            </div>
+            <div class="legend-row legend-row--dots">
+                <span class="legend-dot" style="background:${colorGanador('ESPRIELLA')}"></span>
+                <span class="legend-label" style="margin:0;">Puesto ganado por Espriella</span>
+            </div>
+            <p class="legend-note">El tamaño del punto indica qué tan amplio fue el triunfo en ese puesto.</p>
+        `;
+    }
+
+    cont.innerHTML = html;
+}
+
+// Panel de detalle de la UPZ seleccionada: siempre muestra lo mismo (votos por candidato,
+// voto en blanco, participación), sin importar el criterio activo en los polígonos.
+function renderDetalleUPZ(p) {
+    const cont = document.getElementById('panel-detalle-upz');
+
+    const votosCepeda = p.votos_cepeda || 0;
+    const votosEspriella = p.SUM_ABELAR || 0;
+    const votosBlanco = p.SUM_VOTOS_ || 0;
+    const maxVotos = Math.max(votosCepeda, votosEspriella, votosBlanco, 1);
+
+    const habilitados = p.SUM_redond || 0;
+    const totalVotos = p.SUM_Total_ || 0;
+    const participacionPct = habilitados > 0 ? Math.round((totalVotos / habilitados) * 100) : 0;
+    const desinteresados = habilitados - totalVotos;
+
+    const barra = (valor, color) => {
+        const alturaPct = Math.round((valor / maxVotos) * 100);
+        const pctDelTotal = totalVotos > 0 ? Math.round((valor / totalVotos) * 100) : 0;
+        return `<div class="barra-col">
+            <span class="barra-valor">${valor.toLocaleString('es-CO')}</span>
+            <span class="barra-pct">${pctDelTotal}%</span>
+            <div class="barra" style="height:${alturaPct}%; background:${color};"></div>
+        </div>`;
+    };
+
+    cont.innerHTML = `
+        <h3>${p.UPlNombre || 'UPZ'}</h3>
+        <div class="barras-chart">
+            <div class="barra-item">
+                ${barra(votosCepeda, '#7b2cbf')}
+                <span class="barra-label">Cepeda</span>
+            </div>
+            <div class="barra-item">
+                ${barra(votosEspriella, '#888888')}
+                <span class="barra-label">Espriella</span>
+            </div>
+            <div class="barra-item">
+                ${barra(votosBlanco, '#dbe9fb')}
+                <span class="barra-label">Voto en blanco</span>
+            </div>
+        </div>
+        <p><strong>Votantes habilitados:</strong> ${habilitados.toLocaleString('es-CO')}</p>
+        <p><strong>Participación:</strong> ${totalVotos.toLocaleString('es-CO')} (${participacionPct}%)</p>
+        <p><strong>Desinteresados:</strong> ${desinteresados.toLocaleString('es-CO')}</p>
+    `;
+}
+
+function seleccionarUPZ(layer) {
+    if (capaSeleccionada === layer) {
+        limpiarSeleccionUPZ();
+        return;
+    }
+    if (capaSeleccionada) {
+        capaSeleccionada.setStyle(estiloUPZ(capaSeleccionada.feature));
+    }
+
+    capaSeleccionada = layer;
+    layer.setStyle({ color: '#222', weight: 2 });
+    layer.bringToFront();
+
+    renderDetalleUPZ(layer.feature.properties);
+    document.getElementById('btn-limpiar-seleccion').style.display = 'block';
+}
+
+// Sin selección, el panel muestra el agregado de toda Bogotá en vez de ocultarse.
+function limpiarSeleccionUPZ() {
+    if (capaSeleccionada) {
+        capaSeleccionada.setStyle(estiloUPZ(capaSeleccionada.feature));
+    }
+    capaSeleccionada = null;
+    renderDetalleUPZ(datosGeneralesUPZ);
+    document.getElementById('btn-limpiar-seleccion').style.display = 'none';
+}
+
+// Control custom de Leaflet: botón "Limpiar selección", oculto hasta que haya una UPZ seleccionada.
+const controlLimpiarSeleccion = L.control({ position: 'topright' });
+controlLimpiarSeleccion.onAdd = function () {
+    const div = L.DomUtil.create('div', 'leaflet-control leaflet-bar leaflet-control-limpiar');
+    div.id = 'btn-limpiar-seleccion';
+    div.style.display = 'none';
+    div.innerHTML = '<button type="button">Limpiar selección</button>';
+    L.DomEvent.disableClickPropagation(div);
+    div.querySelector('button').addEventListener('click', limpiarSeleccionUPZ);
+    return div;
+};
+controlLimpiarSeleccion.addTo(map);
+
+fetch('geodata/resultados_upz.json')
+    .then(response => response.json())
+    .then(data => {
+        renombrarCamposCepeda(data, 'SUM_IVÃ_N');
+
+        const participaciones = data.features.map(f => f.properties.SUM_Total_ / f.properties.SUM_redond);
+        minParticipacionUPZ = Math.min(...participaciones);
+        maxParticipacionUPZ = Math.max(...participaciones);
+
+        datosGeneralesUPZ = calcularDatosGenerales(data);
+        renderDetalleUPZ(datosGeneralesUPZ);
+
+        capaUPZ = L.geoJSON(data, {
+            style: estiloUPZ,
+            onEachFeature: (feature, layer) => {
+                layer.on('click', () => seleccionarUPZ(layer));
+            }
+        }).addTo(map);
+        renderLeyenda();
+    });
+
+fetch('geodata/puestos_votacion.json')
+    .then(response => response.json())
+    .then(data => {
+        renombrarCamposCepeda(data, 'IVÃ_N_CE');
+
+        capaPuestos = L.geoJSON(data, {
+            pointToLayer: (feature, latlng) => L.circleMarker(latlng, { ...estiloPuesto(feature), pane: 'puestosPane' })
+        }).addTo(map);
+    });
+
+document.querySelectorAll('input[name="criterio"]').forEach(radio => {
+    radio.addEventListener('change', e => {
+        criterioActual = e.target.value;
+        capaUPZ.setStyle(estiloUPZ);
+        if (capaSeleccionada) {
+            capaSeleccionada.setStyle({ color: '#222', weight: 2 });
+            capaSeleccionada.bringToFront();
+        }
+        renderLeyenda();
+    });
+});
+
+document.getElementById('toggle-puestos').addEventListener('change', e => {
+    if (e.target.checked) {
+        map.addLayer(capaPuestos);
+    } else {
+        map.removeLayer(capaPuestos);
+    }
+    renderLeyenda();
+});

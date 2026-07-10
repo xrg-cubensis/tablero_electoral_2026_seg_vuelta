@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Resultados Electorales Bogotá segunda vuelta</title>
+
+    <!-- Leaflet CSS (debe ir antes de propio CSS) -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="stylesheet" href="css/style.css">
+</head>
+
+<body>
+    <header id="app-header">
+        <h1>Resultados electorales Bogotá segunda vuelta</h1>
+        <span class="subtitle">Elecciones presidenciales 2026</span>
+    </header>
+
+    <button id="btn-toggle-sidebar" class="btn-toggle-panel" type="button">☰ Criterios</button>
+    <button id="btn-toggle-panel-derecho" class="btn-toggle-panel" type="button">Resultados</button>
+    <div id="overlay-mobile"></div>
+
+    <div id="layout">
+        <div id="sidebar">
+            <div class="panel" id="panel-criterios">
+                <h3>Criterios de análisis</h3>
+                <label><input type="radio" name="criterio" value="ganador" checked> Ganador</label>
+                <label><input type="radio" name="criterio" value="participacion"> Participación</label>
+            </div>
+
+            <div class="panel" id="panel-capas-opcionales">
+                <h3>Capas opcionales</h3>
+                <label><input type="checkbox" id="toggle-puestos" checked> Puestos de votación</label>
+            </div>
+
+            <div class="panel" id="panel-etiquetas">
+                <h3>Etiquetas</h3>
+                <label><input type="checkbox" disabled> Nombre ganador</label>
+                <label><input type="checkbox" disabled> Nombre UPZ</label>
+            </div>
+        </div>
+
+        <div id="map"></div>
+
+        <div id="panel-derecho">
+            <div class="panel" id="panel-detalle-upz"></div>
+
+            <div class="panel" id="panel-leyenda">
+                <h3>Leyenda</h3>
+                <div id="leyenda-content"></div>
+            </div>
+        </div>
+    </div>
+    <footer id="app-footer">
+        <button id="btn-acerca-de" class="footer-link" type="button">Acerca de</button>
+        <span class="footer-creditos">Créditos: <a href="https://orcid.org/0000-0001-8754-1288" target="_blank" rel="noopener">Sergio López</a></span>
+    </footer>
+
+    <div id="modal-acerca-de" class="modal-overlay" hidden>
+        <div class="modal-box">
+            <button id="btn-cerrar-modal" class="modal-cerrar" type="button" aria-label="Cerrar">&times;</button>
+            <h2>Acerca de este tablero</h2>
+            <p>
+                Este tablero visualiza los resultados de una segunda vuelta presidencial simulada (2026)
+                en Bogotá, por UPZ y puesto de votación. Los datos se procesaron en ArcGIS y se exportaron
+                a formato GeoJSON; el mapa interactivo se construyó con HTML, CSS y JavaScript vanilla
+                (Leaflet.js), sin backend — es un sitio estático servido directamente desde estos archivos.
+            </p>
+        </div>
+    </div>
+
+    <!-- Leaflet JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="js/main.js"></script>
+</body>
+
+</html>

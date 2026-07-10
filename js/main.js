@@ -10,30 +10,28 @@ L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/
 map.createPane('puestosPane');
 map.getPane('puestosPane').style.zIndex = 450; // overlayPane (donde van los polígonos) usa 400
 
-// En móvil (ver media query en style.css), sidebar y panel-derecho se comportan
-// como drawers que se deslizan sobre el mapa en vez de columnas fijas.
+// En móvil (ver media query en style.css), el sidebar de criterios se comporta como
+// drawer que se desliza sobre el mapa; panel-derecho ya queda fijo, sin drawer.
 const elSidebar = document.getElementById('sidebar');
-const elPanelDerecho = document.getElementById('panel-derecho');
 const elOverlayMobile = document.getElementById('overlay-mobile');
 
-function cerrarDrawersMobile() {
+function cerrarDrawerSidebar() {
     elSidebar.classList.remove('abierto');
-    elPanelDerecho.classList.remove('abierto');
     elOverlayMobile.classList.remove('visible');
 }
 
-function toggleDrawer(panel) {
-    const yaAbierto = panel.classList.contains('abierto');
-    cerrarDrawersMobile();
-    if (!yaAbierto) {
-        panel.classList.add('abierto');
+function toggleDrawerSidebar() {
+    const yaAbierto = elSidebar.classList.contains('abierto');
+    if (yaAbierto) {
+        cerrarDrawerSidebar();
+    } else {
+        elSidebar.classList.add('abierto');
         elOverlayMobile.classList.add('visible');
     }
 }
 
-document.getElementById('btn-toggle-sidebar').addEventListener('click', () => toggleDrawer(elSidebar));
-document.getElementById('btn-toggle-panel-derecho').addEventListener('click', () => toggleDrawer(elPanelDerecho));
-elOverlayMobile.addEventListener('click', cerrarDrawersMobile);
+document.getElementById('btn-toggle-sidebar').addEventListener('click', toggleDrawerSidebar);
+elOverlayMobile.addEventListener('click', cerrarDrawerSidebar);
 
 // Modal "Acerca de"
 const modalAcercaDe = document.getElementById('modal-acerca-de');

@@ -256,6 +256,24 @@ body {
     margin-top: 0.6rem;
 }
 
+/* Popup de puesto de votación: misma tarjeta que el panel de detalle de UPZ */
+
+#popup-puesto h3 {
+    margin: 0 0 0.4rem;
+    font-size: 0.9rem;
+    color: var(--ink-primary);
+}
+
+#popup-puesto p {
+    font-size: 0.78rem;
+    margin: 0.2rem 0;
+    color: var(--ink-primary);
+}
+
+#popup-puesto p + p {
+    margin-top: 0.5rem;
+}
+
 /* Botón "Limpiar selección" (control custom de Leaflet) */
 
 .leaflet-control-limpiar button {

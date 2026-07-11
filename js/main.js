@@ -50,6 +50,10 @@ let capaUPZ;
 let capaPuestos;
 let minParticipacionUPZ = 0;
 let maxParticipacionUPZ = 1;
+let minHabilitadosUPZ = 0;
+let maxHabilitadosUPZ = 1;
+let minBlancoUPZ = 0;
+let maxBlancoUPZ = 1;
 let capaSeleccionada = null; // layer Leaflet de la UPZ actualmente seleccionada
 let datosGeneralesUPZ = null; // agregado de toda Bogotá, se muestra cuando no hay selección
 let mostrarEtiquetaGanador = false;
@@ -153,6 +157,12 @@ function estiloUPZ(feature) {
     } else if (criterioActual === 'participacion') {
         const participacion = p.SUM_Total_ / p.SUM_redond;
         fillColor = escalaSecuencial(participacion, minParticipacionUPZ, maxParticipacionUPZ, [255, 255, 204], [0, 104, 55]);
+    } else if (criterioActual === 'habilitados') {
+        const pctHabilitados = p.SUM_redond / datosGeneralesUPZ.SUM_redond;
+        fillColor = escalaSecuencial(pctHabilitados, minHabilitadosUPZ, maxHabilitadosUPZ, [255, 236, 210], [204, 85, 0]);
+    } else if (criterioActual === 'blanco') {
+        const pctBlanco = p.SUM_VOTOS_ / p.SUM_Total_;
+        fillColor = escalaSecuencial(pctBlanco, minBlancoUPZ, maxBlancoUPZ, [219, 233, 251], [21, 67, 130]);
     }
     return { color: '#bbb', weight: 0.5, fillColor, fillOpacity: 0.75 };
 }
@@ -199,6 +209,32 @@ function renderLeyenda() {
             <div class="legend-row">
                 <span class="legend-label">Participación electoral</span>
                 <div class="legend-scale" style="background: linear-gradient(to right, rgb(255, 255, 204), rgb(0, 104, 55));"></div>
+            </div>
+            <div class="legend-scale-labels">
+                <span>${minPct}%</span>
+                <span>${maxPct}%</span>
+            </div>
+        `;
+    } else if (criterioActual === 'habilitados') {
+        const minPct = (minHabilitadosUPZ * 100).toFixed(1);
+        const maxPct = (maxHabilitadosUPZ * 100).toFixed(1);
+        html += `
+            <div class="legend-row">
+                <span class="legend-label">Votantes habilitados (% del total Bogotá)</span>
+                <div class="legend-scale" style="background: linear-gradient(to right, rgb(255, 236, 210), rgb(204, 85, 0));"></div>
+            </div>
+            <div class="legend-scale-labels">
+                <span>${minPct}%</span>
+                <span>${maxPct}%</span>
+            </div>
+        `;
+    } else if (criterioActual === 'blanco') {
+        const minPct = (minBlancoUPZ * 100).toFixed(1);
+        const maxPct = (maxBlancoUPZ * 100).toFixed(1);
+        html += `
+            <div class="legend-row">
+                <span class="legend-label">Voto en blanco (% del total de votos de la UPZ)</span>
+                <div class="legend-scale" style="background: linear-gradient(to right, rgb(219, 233, 251), rgb(21, 67, 130));"></div>
             </div>
             <div class="legend-scale-labels">
                 <span>${minPct}%</span>
@@ -273,6 +309,76 @@ function renderDetalleUPZ(p) {
     `;
 }
 
+// Contenido del popup de un puesto de votación: misma tarjeta que el panel de detalle
+// de UPZ (barras + datos), armada con los campos propios del puesto.
+function contenidoPuestoPopup(p) {
+    const votosCepeda = p.votos_cepeda || 0;
+    const votosEspriella = p.ABELARDO_D || 0;
+    const votosBlanco = p.VOTOS_EN_B || 0;
+    const maxVotos = Math.max(votosCepeda, votosEspriella, votosBlanco, 1);
+
+    const habilitados = p.redondear || 0;
+    const totalVotos = p.Total_gene || 0;
+    const participacionPct = habilitados > 0 ? Math.round((totalVotos / habilitados) * 100) : 0;
+    const desinteresados = habilitados - totalVotos;
+
+    const barra = (valor, color) => {
+        const alturaPct = Math.round((valor / maxVotos) * 100);
+        const pctDelTotal = totalVotos > 0 ? Math.round((valor / totalVotos) * 100) : 0;
+        return `<div class="barra-col">
+            <span class="barra-valor">${valor.toLocaleString('es-CO')}</span>
+            <span class="barra-pct">${pctDelTotal}%</span>
+            <div class="barra" style="height:${alturaPct}%; background:${color};"></div>
+        </div>`;
+    };
+
+    return `
+        <div id="popup-puesto">
+            <h3>${p.Nombre_d_1 || 'Puesto de votación'}</h3>
+            <div class="barras-chart">
+                <div class="barra-item">
+                    ${barra(votosCepeda, '#7b2cbf')}
+                    <span class="barra-label">Cepeda</span>
+                </div>
+                <div class="barra-item">
+                    ${barra(votosEspriella, '#888888')}
+                    <span class="barra-label">Espriella</span>
+                </div>
+                <div class="barra-item">
+                    ${barra(votosBlanco, '#dbe9fb')}
+                    <span class="barra-label">Voto en blanco</span>
+                </div>
+            </div>
+            <p><strong>Votantes habilitados:</strong> ${habilitados.toLocaleString('es-CO')}</p>
+            <p><strong>Participación:</strong> ${totalVotos.toLocaleString('es-CO')} (${participacionPct}%)</p>
+            <p><strong>Desinteresados:</strong> ${desinteresados.toLocaleString('es-CO')}</p>
+        </div>
+    `;
+}
+
+let puestoSeleccionado = null; // layer Leaflet del puesto con popup abierto
+
+// El botón "Limpiar selección" sirve tanto para la UPZ seleccionada como para el
+// puesto con popup abierto: se muestra si cualquiera de los dos está activo.
+function actualizarBotonLimpiar() {
+    const hayAlgoSeleccionado = capaSeleccionada || puestoSeleccionado;
+    document.getElementById('btn-limpiar-seleccion').style.display = hayAlgoSeleccionado ? 'block' : 'none';
+}
+
+function seleccionarPuesto(layer) {
+    puestoSeleccionado = layer;
+    layer.setStyle({ fillColor: '#39ff14' });
+    actualizarBotonLimpiar();
+}
+
+function deseleccionarPuesto(layer) {
+    layer.setStyle(estiloPuesto(layer.feature));
+    if (puestoSeleccionado === layer) {
+        puestoSeleccionado = null;
+    }
+    actualizarBotonLimpiar();
+}
+
 function seleccionarUPZ(layer) {
     if (capaSeleccionada === layer) {
         limpiarSeleccionUPZ();
@@ -287,7 +393,7 @@ function seleccionarUPZ(layer) {
     layer.bringToFront();
 
     renderDetalleUPZ(layer.feature.properties);
-    document.getElementById('btn-limpiar-seleccion').style.display = 'block';
+    actualizarBotonLimpiar();
 }
 
 // Sin selección, el panel muestra el agregado de toda Bogotá en vez de ocultarse.
@@ -297,10 +403,20 @@ function limpiarSeleccionUPZ() {
     }
     capaSeleccionada = null;
     renderDetalleUPZ(datosGeneralesUPZ);
-    document.getElementById('btn-limpiar-seleccion').style.display = 'none';
+    actualizarBotonLimpiar();
 }
 
-// Control custom de Leaflet: botón "Limpiar selección", oculto hasta que haya una UPZ seleccionada.
+// Limpia lo que esté seleccionado: la UPZ, el puesto (cerrando su popup), o ambos.
+function limpiarSeleccionActual() {
+    if (capaSeleccionada) {
+        limpiarSeleccionUPZ();
+    }
+    if (puestoSeleccionado) {
+        map.closePopup(); // dispara 'popupclose' -> deseleccionarPuesto
+    }
+}
+
+// Control custom de Leaflet: botón "Limpiar selección", oculto hasta que haya UPZ o puesto seleccionado.
 const controlLimpiarSeleccion = L.control({ position: 'topright' });
 controlLimpiarSeleccion.onAdd = function () {
     const div = L.DomUtil.create('div', 'leaflet-control leaflet-bar leaflet-control-limpiar');
@@ -308,7 +424,7 @@ controlLimpiarSeleccion.onAdd = function () {
     div.style.display = 'none';
     div.innerHTML = '<button type="button">Limpiar selección</button>';
     L.DomEvent.disableClickPropagation(div);
-    div.querySelector('button').addEventListener('click', limpiarSeleccionUPZ);
+    div.querySelector('button').addEventListener('click', limpiarSeleccionActual);
     return div;
 };
 controlLimpiarSeleccion.addTo(map);
@@ -324,6 +440,14 @@ fetch('geodata/resultados_upz.json')
 
         datosGeneralesUPZ = calcularDatosGenerales(data);
         renderDetalleUPZ(datosGeneralesUPZ);
+
+        const habilitadosPct = data.features.map(f => f.properties.SUM_redond / datosGeneralesUPZ.SUM_redond);
+        minHabilitadosUPZ = Math.min(...habilitadosPct);
+        maxHabilitadosUPZ = Math.max(...habilitadosPct);
+
+        const blancoPct = data.features.map(f => f.properties.SUM_VOTOS_ / f.properties.SUM_Total_);
+        minBlancoUPZ = Math.min(...blancoPct);
+        maxBlancoUPZ = Math.max(...blancoPct);
 
         capaUPZ = L.geoJSON(data, {
             style: estiloUPZ,
@@ -341,7 +465,12 @@ fetch('geodata/puestos_votacion.json')
         renombrarCamposCepeda(data, 'IVÃ_N_CE');
 
         capaPuestos = L.geoJSON(data, {
-            pointToLayer: (feature, latlng) => L.circleMarker(latlng, { ...estiloPuesto(feature), pane: 'puestosPane' })
+            pointToLayer: (feature, latlng) => L.circleMarker(latlng, { ...estiloPuesto(feature), pane: 'puestosPane' }),
+            onEachFeature: (feature, layer) => {
+                layer.bindPopup(contenidoPuestoPopup(feature.properties), { maxWidth: 240, minWidth: 210 });
+                layer.on('popupopen', () => seleccionarPuesto(layer));
+                layer.on('popupclose', () => deseleccionarPuesto(layer));
+            }
         }).addTo(map);
     });
 

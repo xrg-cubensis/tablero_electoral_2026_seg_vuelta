@@ -35,8 +35,31 @@
 
             <div class="panel" id="panel-etiquetas">
                 <h3>Etiquetas</h3>
-                <label><input type="checkbox" disabled> Nombre ganador</label>
-                <label><input type="checkbox" disabled> Nombre UPZ</label>
+                <label><input type="checkbox" id="toggle-etiqueta-ganador"> Nombre ganador</label>
+                <label><input type="checkbox" id="toggle-etiqueta-upz"> Nombre UPZ</label>
+            </div>
+
+            <div class="panel" id="panel-analisis">
+                <h3>Análisis</h3>
+                <p>
+                    El territorio donde gana Espriella está conformado por <strong> 42 UPZ</strong> que comprenden <strong>195 km²</strong>.
+                    En este territorio hay <strong>1'909.985</strong> de votantes habilitados, de los cuales participaron en las
+                    votaciones <strong>1'396.969 (73%)</strong>. De esta última cifra, <strong>853.750</strong> votaron por Espriella, es decir
+                    el <strong>61%</strong> de los que votaron en ese territorio.
+                </p>
+                <p>
+                    El territorio donde gana Cepeda está conformado por <strong>70 UPZ</strong> que comprenden <strong>1282 km²</strong>.
+                    En este territorio hay <strong>4'166.557</strong> de votantes habilitados, de los cuales participaron en las
+                    votaciones <strong>2'896.179 (70%)</strong>. De esta última cifra, <strong>1'734.533</strong> votaron por Cepeda, es decir
+                    el <strong>60%</strong> de los que votaron en ese territorio.
+                </p>
+                <p>
+                    <strong>Cepeda logra un 22% (500.446)</strong> de sus votos en los territorios donde gana Espriella, mientras
+                    que este último logra obtener un <strong>44% (1'079.894)</strong> de sus votos en los territorios donde gana
+                    Cepeda. Esto muestra una mayor capacidad de influencia/compenetración por parte de Espriella
+                    hacia sus masas contendientes, que en contraste con el caso de Cepeda, muestra una dificultad para movilizar a sus masas contendientes.
+                </p>
+                    
             </div>
         </div>
 
@@ -67,6 +90,9 @@
                 mientras que el archivo MMS permite calcular la cantidad de votantes habilitados por puesto de votación. 
                 Los datos se procesaron con Excel y SIG para poderlos "disolver" a nivel de UPZ y luego fueron
                 exportados a GeoJSON para su visualización en este tablero.
+                <br><br>
+                *EN SUMA_VOTANTES_HABILITADOS SE PIERDEN 57 VOTOS CON RESPECTO CENSO_BOGOTA_REAL POR EL AJUSTE CON COEFICIENTE QUE SE HACE 
+                PARA APROXIMAR LA CANTIDAD DE VOTANTES POR PUESTO.
             </p>
         </div>
     </div>

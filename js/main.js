@@ -52,6 +52,28 @@ let minParticipacionUPZ = 0;
 let maxParticipacionUPZ = 1;
 let capaSeleccionada = null; // layer Leaflet de la UPZ actualmente seleccionada
 let datosGeneralesUPZ = null; // agregado de toda Bogotá, se muestra cuando no hay selección
+let mostrarEtiquetaGanador = false;
+let mostrarEtiquetaUPZ = false;
+
+// Arma el texto del tooltip de una UPZ combinando los toggles activos.
+function textoEtiquetaUPZ(feature) {
+    const partes = [];
+    if (mostrarEtiquetaUPZ) partes.push(feature.properties.UPlNombre || '');
+    if (mostrarEtiquetaGanador) partes.push((feature.properties.ab_cp || '').toUpperCase());
+    return partes.join('<br>');
+}
+
+// Recorre las UPZ y añade/quita su tooltip permanente según el texto que les corresponda.
+function actualizarEtiquetasUPZ() {
+    if (!capaUPZ) return;
+    capaUPZ.eachLayer(layer => {
+        const texto = textoEtiquetaUPZ(layer.feature);
+        layer.unbindTooltip();
+        if (texto) {
+            layer.bindTooltip(texto, { permanent: true, direction: 'center', className: 'etiqueta-upz' });
+        }
+    });
+}
 
 // Suma los campos relevantes de todas las UPZ para mostrar el panel de detalle
 // con el mismo "shape" de propiedades que una feature individual.
@@ -310,6 +332,7 @@ fetch('geodata/resultados_upz.json')
             }
         }).addTo(map);
         renderLeyenda();
+        actualizarEtiquetasUPZ();
     });
 
 fetch('geodata/puestos_votacion.json')
@@ -321,6 +344,16 @@ fetch('geodata/puestos_votacion.json')
             pointToLayer: (feature, latlng) => L.circleMarker(latlng, { ...estiloPuesto(feature), pane: 'puestosPane' })
         }).addTo(map);
     });
+
+document.getElementById('toggle-etiqueta-ganador').addEventListener('change', e => {
+    mostrarEtiquetaGanador = e.target.checked;
+    actualizarEtiquetasUPZ();
+});
+
+document.getElementById('toggle-etiqueta-upz').addEventListener('change', e => {
+    mostrarEtiquetaUPZ = e.target.checked;
+    actualizarEtiquetasUPZ();
+});
 
 document.querySelectorAll('input[name="criterio"]').forEach(radio => {
     radio.addEventListener('change', e => {
